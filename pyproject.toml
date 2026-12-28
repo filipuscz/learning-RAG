@@ -1,0 +1,15 @@
+[project]
+name = "learning-rag"
+version = "0.1.0"
+description = "Local RAG practice project: hybrid search, query correction, and Ollama chat over Indonesian documents"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastembed>=0.10.0",
+    "langchain-core>=1.9.7",
+    "langchain-ollama>=1.2.0",
+    "langchain-text-splitters>=1.2.0",
+    "numpy>=2.5.5",
+    "phunspell>=0.1.6",
+    "symspellpy>=6.10.2",
+]

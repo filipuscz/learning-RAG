@@ -1,0 +1,22 @@
+# Model Qwen yang diatur untuk RAG.
+# Buat ulang setelah mengubah file ini:
+#     ollama create qwen-rag -f Modelfile
+# Mode berpikir TIDAK bisa diatur di sini. Matikan saat memakai model:
+#     ollama run qwen-rag --think=false
+
+FROM hf.co/unsloth/Qwen3.5-2B-GGUF:UD-Q4_K_XL
+
+# Rendah = jawaban lebih konsisten dan menempel pada dokumen (bawaan: 0.8).
+PARAMETER temperature 0.2
+# Angka tetap agar pertanyaan yang sama memberi jawaban yang sama.
+PARAMETER seed 42
+# Batas panjang jawaban, dalam token (bawaan: tanpa batas).
+PARAMETER num_predict 512
+# Jumlah token yang dibaca sekaligus: instruksi + potongan dokumen + jawaban.
+# Lebih besar memakan memori GPU, dan memori GPU Anda hampir penuh.
+PARAMETER num_ctx 4096
+
+# Dipakai jika program tidak mengirim instruksi sistemnya sendiri.
+SYSTEM """Anda asisten yang menjawab pertanyaan karyawan berdasarkan dokumen perusahaan.
+Jawab HANYA dari konteks yang diberikan. Jika jawabannya tidak ada di konteks, jawab: "Tidak ada di dokumen."
+Jawab singkat dan jelas dalam bahasa Indonesia."""
