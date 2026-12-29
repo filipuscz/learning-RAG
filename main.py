@@ -33,6 +33,7 @@ import index_store
 from cleaning import CleanReport, clean_documents
 from conversation import RewriteResult, Turn, rewrite_question
 from generation import AnswerResult, generate_answer
+from grounding import check_grounding
 from masking import mask_pii
 from query_correction import CorrectionResult, build_splitter, correct_query, vocabulary
 from retrieval import KeywordIndex, ScoredChunk, search
@@ -46,6 +47,8 @@ MASK_PII = False           # mask NIK, NPWP, bank accounts, phone numbers, and e
 GUARD_INJECTION = True     # quarantine suspicious documents and check answers (safety.py)
 TRUSTED_DOMAINS = {"akun.contoh.test"}  # the only site allowed to appear in answers
 GENERATE = True            # False = stop at step 5, without the chat model
+CHECK_GROUNDING = True     # the model checks whether the answer is supported by the chunks
+GROUNDING_ACTION = "warn"  # "warn" = show the answer with a warning; "block" = hide it
 CHAT_MODEL = "qwen-rag"    # created from the Modelfile in this folder
 SPELL_DICTIONARY = "id_ID" # Hunspell dictionary guarding corrections; None = no dictionary
 SPLIT_MERGED_WORDS = True  # split merged words ("kartuparkir") before typo correction
@@ -244,6 +247,18 @@ def step_5_retrieve(
     return query_vector, retrieved, ranking
 
 
+def grounding_step(question: str, retrieved: list[ScoredChunk], result: AnswerResult) -> None:
+    """Step 6b: check the answer against the chunks (grounding.py). Skipped when there is
+    nothing to check: no sources ("Tidak ada di dokumen."), or the answer was blocked."""
+    if not CHECK_GROUNDING or result.error or not result.sources or result.original_answer:
+        return
+    chunks = [(s.doc.metadata["source"], s.doc.page_content) for s in retrieved]
+    result.grounding = check_grounding(CHAT_MODEL, question, result.answer, chunks)
+    if result.grounding.supported is False and GROUNDING_ACTION == "block":
+        result.original_answer = result.answer
+        result.answer = "Jawaban tidak bisa dipastikan dari dokumen. Silakan baca sumbernya langsung."
+
+
 def step_6_generate(question: str, retrieved: list[ScoredChunk]) -> AnswerResult | None:
     """Ask the chat model to answer from the retrieved chunks. The code is in generation.py."""
     if not GENERATE:
@@ -258,7 +273,13 @@ def step_6_generate(question: str, retrieved: list[ScoredChunk]) -> AnswerResult
         print(f"  [6] GAGAL: {result.error}")
         print("      Pastikan Ollama berjalan dan model sudah dibuat: ollama create qwen-rag -f Modelfile")
         return result
+    grounding_step(question, retrieved, result)
     print(f"  [6] Jawaban ({result.model}, {result.seconds:.1f} dtk): {' '.join(result.answer.split())}")
+    g = result.grounding
+    if g and g.supported is False:
+        print(f"      PERIKSA: jawaban mungkin tidak didukung dokumen (pemeriksa menjawab {g.raw!r}, {g.seconds:.1f} dtk).")
+        if result.original_answer:
+            print("      Jawaban asli ada di riwayat. Baca sumbernya langsung.")
     if result.check:
         for reason in result.check.blocked:
             print(f"      DITAHAN: {reason}. Jawaban asli ada di riwayat.")
@@ -339,7 +360,15 @@ def is_answerable(session: Session, question: str) -> tuple[bool, str]:
         return False, result.error or "tidak ada potongan yang cocok"
     if result.check and result.check.blocked:
         return False, result.answer
-    return bool(result.sources), result.answer  # no sources = "Tidak ada di dokumen."
+    if not result.sources:
+        return False, result.answer  # "Tidak ada di dokumen."
+    if CHECK_GROUNDING:  # a suggestion whose answer is not supported would mislead the user
+        g = check_grounding(
+            CHAT_MODEL, question, result.answer, [(s.doc.metadata["source"], s.doc.page_content) for s in retrieved]
+        )
+        if g.supported is False:
+            return False, f"(tidak didukung dokumen) {result.answer}"
+    return True, result.answer
 
 
 def step_7_suggest(
@@ -384,6 +413,8 @@ def run_settings() -> dict[str, object]:
         "TOP_K": TOP_K,
         "GENERATE": GENERATE,
         "CHAT_MODEL": CHAT_MODEL,
+        "CHECK_GROUNDING": CHECK_GROUNDING,
+        "GROUNDING_ACTION": GROUNDING_ACTION,
         "CORRECT_QUERY": CORRECT_QUERY,
         "SPELL_DICTIONARY": SPELL_DICTIONARY,
         "SPLIT_MERGED_WORDS": SPLIT_MERGED_WORDS,

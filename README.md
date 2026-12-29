@@ -28,6 +28,7 @@ instruksi ke model, dan dokumen) tetap berbahasa Indonesia.
 | `index_store.py` | Menyimpan dan memuat indeks |
 | `retrieval.py` | Pencarian makna, kata kunci, dan gabungan (langkah 5) |
 | `generation.py` | Menjawab dengan model chat (langkah 6) |
+| `grounding.py` | Memeriksa apakah jawaban didukung dokumen (langkah 6b) |
 | `query_correction.py` | Koreksi singkatan, kata menempel, dan salah ketik |
 | `conversation.py` | Menulis ulang pertanyaan lanjutan |
 | `suggestions.py` | Saran pertanyaan (langkah 7) |
@@ -127,6 +128,41 @@ langkah 5.
 
 Model ini memakai instruksi sistemnya sendiri (`ANSWER_INSTRUCTIONS` di `generation.py`), jadi
 `SYSTEM` di `Modelfile` hanya berlaku saat memakai `ollama run`.
+
+## Pemeriksaan dukungan dokumen (langkah 6b)
+
+Setelah menjawab, model yang sama diminta menjadi pemeriksa fakta: apakah
+**semua** informasi di jawaban tertulis di potongan yang diberikan? Pemeriksa
+hanya menjawab satu kata, `YA` atau `TIDAK` (`CHECK_GROUNDING`, kodenya di
+`grounding.py`). Jawaban "Tidak ada di dokumen." dan jawaban yang ditahan tidak
+diperiksa.
+
+Jika pemeriksa menjawab `TIDAK`:
+
+- `GROUNDING_ACTION = "warn"` (bawaan): jawaban tetap tampil dengan peringatan
+  `PERIKSA`;
+- `GROUNDING_ACTION = "block"`: jawaban diganti pesan agar membaca sumbernya
+  langsung, dan jawaban asli disimpan di riwayat.
+
+Pengukuran pada 21 jawaban (8 salah, 13 benar):
+
+| Cara memeriksa | Jawaban salah tertangkap | Jawaban benar dituduh salah | Waktu per jawaban |
+|---|---|---|---|
+| Satu kata YA/TIDAK (dipakai) | 8 dari 8 | 1 dari 13 | ±0,5 detik |
+| Memeriksa per klaim | 4 dari 7 | 0 dari 14 | ±5,5 detik |
+| Satu kata + mode berpikir | (dihentikan) | (dihentikan) | lebih dari 28 detik |
+
+Jawaban salah yang tertangkap antara lain "19 minggu" untuk jatah cuti,
+"Rp2.000.000 setiap Kamis", dan "lembur tidak boleh di akhir pekan". Satu
+jawaban benar dituduh salah karena memakai istilah "cuti melahirkan", sedangkan
+dokumen menulis "libur khusus". Karena itu peringatannya berbunyi "mungkin".
+
+Pemeriksaan ini juga dipakai saat menguji calon saran pertanyaan (langkah 7):
+calon yang jawabannya tidak didukung dokumen dibuang.
+
+Batasnya: jawaban yang setia mengulang dokumen palsu tetap dianggap didukung,
+karena memang tertulis di dokumen. Setiap jawaban juga bertambah sekitar 0,5
+detik.
 
 ## Koreksi pertanyaan
 
@@ -231,7 +267,8 @@ baru dipakai (`suggestions.py`). Calon dibuang jika:
 - sama persis dengan pertanyaan atau saran lain, atau maknanya 85% ke atas
   mirip (`DUPLICATE_THRESHOLD`);
 - tidak bisa dijawab: calon dijalankan lewat langkah 5 dan 6, dan dibuang jika
-  jawabannya "Tidak ada di dokumen.", ditahan, atau gagal.
+  jawabannya "Tidak ada di dokumen.", ditahan, gagal, atau tidak didukung
+  dokumen menurut pemeriksaan langkah 6b.
 
 Paling banyak `NUM_SUGGESTIONS` saran ditampilkan. Ketik `/1` untuk
 menanyakannya. Semua calon dan alasannya dicatat di bagian "7. Saran
@@ -241,10 +278,10 @@ Yang perlu diketahui:
 
 - **Saran menambah sekitar 3-6 detik** per pertanyaan, karena setiap calon
   diuji dulu. Ubah `SUGGEST_QUESTIONS` menjadi `False` untuk mematikannya.
-- **Saran yang lolos belum tentu dijawab dengan benar.** Penyaring hanya
-  memastikan jawabannya bersumber dari dokumen. Pada uji, "Berapa jumlah uang
-  yang ditransfer ke rekening gaji setiap hari Kamis?" dijawab "Rp2.000.000",
-  padahal angka itu batas pembelian alat kerja.
+- **Saran yang lolos belum tentu dijawab dengan benar.** Sebelum pemeriksaan
+  langkah 6b ada, "Berapa jumlah uang yang ditransfer ke rekening gaji setiap
+  hari Kamis?" lolos dengan jawaban "Rp2.000.000". Sekarang saran itu dibuang,
+  tetapi pemeriksanya juga model 2B, jadi tetap bisa keliru.
 - **Penyaring angka cukup ketat**, jadi saran yang wajar seperti "kendaraan
   yang menginap lebih dari 3 malam" ikut terbuang.
 
@@ -363,3 +400,6 @@ Latihan 1-4 dan 9 dibuat untuk `SEARCH_MODE = "semantic"`. Coba juga dengan
 18. **Kata menempel.** Tanyakan "Di mana ambil kartuparkir?" dan "Bagaimana
     kalau lupa katasandi?", lalu ulangi dengan `SPLIT_MERGED_WORDS = False`. Coba juga
     "kartuparkr". Mengapa yang terakhir tidak dipisah?
+19. **Pemeriksaan dukungan dokumen.** Tanyakan "apakah ada aturan cuti
+    melahirkan?". Mengapa muncul peringatan `PERIKSA`, padahal jawabannya
+    benar? Ubah `GROUNDING_ACTION` menjadi `"block"`, lalu tanyakan lagi.

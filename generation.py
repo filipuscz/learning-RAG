@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from langchain_core.documents import Document
 from langchain_ollama import ChatOllama
 
+from grounding import GroundingResult
 from safety import AnswerCheck, check_answer, wrap_chunk
 
 NOT_FOUND = "Tidak ada di dokumen."
@@ -41,7 +42,8 @@ class AnswerResult:
     parameters: str = ""  # model settings from the Modelfile
     error: str | None = None
     check: AnswerCheck | None = None  # None when GUARD_INJECTION = False
-    original_answer: str = ""  # the model's answer, set only when it was blocked
+    original_answer: str = ""  # the model's answer, set only when it was blocked or replaced
+    grounding: GroundingResult | None = None  # None when CHECK_GROUNDING = False or skipped
 
 
 def build_messages(question: str, chunks: list[tuple[Document, float]], safe: bool = False) -> list[tuple[str, str]]:

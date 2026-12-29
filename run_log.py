@@ -160,6 +160,15 @@ def write_run_log(
                 out += [f"- PERINGATAN: {reason}" for reason in a.check.warnings]
                 if not (a.check.blocked or a.check.warnings):
                     out += ["Tidak ada temuan."]
+            out += ["", "### Pemeriksaan dukungan dokumen", ""]
+            g = a.grounding
+            if g is None:
+                out += ["Dilewati (CHECK_GROUNDING = False, tidak ada sumber, atau jawaban ditahan)."]
+            elif g.error:
+                out += [f"**GAGAL:** {g.error}"]
+            else:
+                verdict = {True: "didukung", False: "TIDAK didukung", None: "tidak terbaca"}[g.supported]
+                out += [f"Hasil: **{verdict}** (pemeriksa menjawab `{g.raw}`, {g.seconds:.2f} detik)."]
             if a.original_answer:
                 out += ["", "Jawaban asli model (tidak ditampilkan di terminal):", "", "~~~~text", a.original_answer, "~~~~"]
         out += ["", "### Pesan yang dikirim ke model"]
